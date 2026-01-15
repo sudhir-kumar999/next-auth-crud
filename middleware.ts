@@ -1,44 +1,26 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { jwtVerify } from "jose";
-
-const secret = new TextEncoder().encode(
-  process.env.JWT_SECRET
-);
 
 export async function middleware(req: NextRequest) {
-  const token = req.cookies.get("token")?.value;
-  const pathname = req.nextUrl.pathname;
+  const token = req.cookies.get("sb-token")?.value;
+  const { pathname } = req.nextUrl;
 
-  if (!token) {
-    return NextResponse.redirect(
-      new URL("/login", req.url)
-    );
-  }
-
-  try {
-    const { payload } = await jwtVerify(token, secret);
-
-    // 🔐 admin protection
-    if (
-      pathname.startsWith("/admin") ||
-      pathname.startsWith("/api/admin")
-    ) {
-      if (payload.role !== "admin") {
-        return NextResponse.redirect(
-          new URL("/", req.url)
-        );
-      }
+  // 🔐 Protect profile route
+  if (pathname.startsWith("/profile")) {
+    if (!token) {
+      return NextResponse.redirect(new URL("/login", req.url));
     }
-
-    return NextResponse.next();
-  } catch {
-    return NextResponse.redirect(
-      new URL("/login", req.url)
-    );
   }
+
+  // 🔁 Agar login page pe hai aur already logged in hai
+  if (pathname === "/login" && token) {
+    return NextResponse.redirect(new URL("/profile", req.url));
+  }
+
+  return NextResponse.next();
 }
 
+// 🔥 Sirf in routes pe middleware chale
 export const config = {
-  matcher: ["/admin/:path*", "/api/admin/:path*"],
+  matcher: ["/profile/:path*", "/login"],
 };

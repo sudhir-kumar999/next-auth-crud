@@ -1,200 +1,167 @@
-"use client";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { createClient } from "@supabase/supabase-js";
+import { revalidatePath } from "next/cache";
 
-import axios from "axios";
-import { useEffect, useState } from "react";
-import api from "@/lib/axios";
-import { useRouter } from "next/navigation";
-import toast from "react-hot-toast";
+export const dynamic = "force-dynamic";
 
-interface IUser {
-  _id: string;
-  name: string;
-  email: string;
-  role: "user" | "admin";
-}
+/* ================= ADMIN PAGE ================= */
+export default async function AdminPage() {
+  /* 1️⃣ Auth check */
+  const cookieStore = await cookies();
+  const token = cookieStore.get("sb-token")?.value;
 
-export default function AdminPage() {
-  const [users, setUsers] = useState<IUser[]>([]);
-  const [loading, setLoading] = useState(true);
+  if (!token) redirect("/login");
 
-  // 🔹 row-level loading
-  const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-
-  const router = useRouter();
-
-  // 🔹 load users
-  useEffect(() => {
-    fetchUsers();
-  }, []);
-
-  const fetchUsers = async () => {
-    try {
-      const res = await api.get("/admin/users");
-      setUsers(res.data);
-    } catch (error: unknown) {
-      if (axios.isAxiosError(error)) {
-        if (error.response?.status === 401) {
-          toast.error("Please login again");
-          router.push("/login");
-        } else if (error.response?.status === 403) {
-          toast.error("Access denied");
-          router.push("/");
-        } else {
-          toast.error("Failed to load users");
-        }
-      }
-    } finally {
-      setLoading(false);
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      global: {
+        headers: { Authorization: `Bearer ${token}` },
+      },
     }
-  };
+  );
 
-  // 🔹 UPDATE USER
-  const updateUser = async (user: IUser) => {
-    try {
-      setUpdatingId(user._id);
+  /* 2️⃣ Auth user */
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-      await api.put("/admin/users", {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-      });
+  if (!user) redirect("/login");
 
-      toast.success("User updated");
-      await fetchUsers();
-    } catch {
-      toast.error("Update failed");
-    } finally {
-      setUpdatingId(null);
-    }
-  };
+  /* 3️⃣ Admin role check */
+  const { data: me } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .single();
 
-  // 🔹 DELETE USER
-  const deleteUser = async (id: string) => {
-    if (!confirm("Delete this user?")) return;
+  if (me?.role !== "admin") redirect("/profile");
 
-    try {
-      setDeletingId(id);
-      await api.delete("/admin/users", { data: { id } });
+  /* 4️⃣ Fetch ALL users */
+  const { data: users, error } = await supabase
+    .from("profiles")
+    .select("id, name, email, role")
+    .order("email");
 
-      toast.success("User deleted");
-      await fetchUsers();
-    } catch {
-      toast.error("Delete failed");
-    } finally {
-      setDeletingId(null);
-    }
-  };
-
-  if (loading) {
-    return (
-      <p className="text-center mt-10 text-gray-500">
-        Loading users...
-      </p>
-    );
+  if (error) {
+    return <p className="p-6">Error loading users</p>;
   }
 
   return (
-    <div className="max-w-6xl mx-auto p-6">
-      <h1 className="text-3xl font-bold mb-6 text-center">
-        Admin Panel
-      </h1>
+    <div className="p-6">
+      <h1 className="text-2xl font-bold mb-6">Admin Dashboard</h1>
 
-      {users.length === 0 ? (
-        <p className="text-center text-gray-500">
-          No users found
-        </p>
-      ) : (
-        <table className="w-full border border-gray-300">
+      <div className="overflow-x-auto">
+        <table className="w-full border border-gray-300 bg-white rounded">
           <thead className="bg-gray-100">
             <tr>
-              <th className="border p-2">Name</th>
-              <th className="border p-2">Email</th>
-              <th className="border p-2">Role</th>
-              <th className="border p-2">Actions</th>
+              <th className="border p-2 text-left">Name</th>
+              <th className="border p-2 text-left">Email</th>
+              <th className="border p-2 text-left">Role</th>
+              <th className="border p-2 text-center">Actions</th>
             </tr>
           </thead>
 
           <tbody>
-            {users.map((u) => (
-              <tr key={u._id} className="text-center">
-                <td className="border p-2">
-                  <input
-                    value={u.name}
-                    onChange={(e) =>
-                      setUsers((prev) =>
-                        prev.map((x) =>
-                          x._id === u._id
-                            ? { ...x, name: e.target.value }
-                            : x
-                        )
-                      )
-                    }
-                    className="border p-1 w-full"
-                  />
-                </td>
-
-                <td className="border p-2">
-                  <input
-                    value={u.email}
-                    onChange={(e) =>
-                      setUsers((prev) =>
-                        prev.map((x) =>
-                          x._id === u._id
-                            ? { ...x, email: e.target.value }
-                            : x
-                        )
-                      )
-                    }
-                    className="border p-1 w-full"
-                  />
-                </td>
-
-                <td className="border p-2">
-                  <select
-                    value={u.role}
-                    onChange={(e) =>
-                      setUsers((prev) =>
-                        prev.map((x) =>
-                          x._id === u._id
-                            ? {
-                                ...x,
-                                role: e.target.value as "user" | "admin",
-                              }
-                            : x
-                        )
-                      )
-                    }
-                    className="border p-1 w-full"
-                  >
-                    <option value="user">User</option>
-                    <option value="admin">Admin</option>
-                  </select>
-                </td>
-
-                <td className="border p-2 flex justify-center gap-2">
-                  <button
-                    onClick={() => updateUser(u)}
-                    disabled={updatingId === u._id}
-                    className="bg-blue-600 text-white px-3 py-1 rounded disabled:opacity-50"
-                  >
-                    {updatingId === u._id ? "Updating..." : "Update"}
-                  </button>
-
-                  <button
-                    onClick={() => deleteUser(u._id)}
-                    disabled={deletingId === u._id}
-                    className="bg-red-600 text-white px-3 py-1 rounded disabled:opacity-50"
-                  >
-                    {deletingId === u._id ? "Deleting..." : "Delete"}
-                  </button>
-                </td>
-              </tr>
+            {users?.map((u) => (
+              <UserRow key={u.id} user={u} />
             ))}
           </tbody>
         </table>
-      )}
+      </div>
     </div>
+  );
+}
+
+/* ================= USER ROW ================= */
+function UserRow({ user }: any) {
+  /* 🔹 Update Name */
+  async function updateName(formData: FormData) {
+    "use server";
+
+    const name = formData.get("name") as string;
+    const cookieStore = await cookies();
+    const token = cookieStore.get("sb-token")?.value;
+
+    if (!token) return;
+
+    const supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        global: {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      }
+    );
+
+    await supabase
+      .from("profiles")
+      .update({ name })
+      .eq("id", user.id);
+
+    // 🔥 INSTANT UI UPDATE
+    revalidatePath("/admin");
+  }
+
+  /* 🔹 Delete User */
+  async function deleteUser() {
+    "use server";
+
+    const cookieStore = await cookies();
+    const token = cookieStore.get("sb-token")?.value;
+
+    if (!token) return;
+
+    const supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        global: {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      }
+    );
+
+    await supabase.from("profiles").delete().eq("id", user.id);
+
+    // 🔥 INSTANT UI UPDATE
+    revalidatePath("/admin");
+  }
+
+  return (
+    <tr>
+      <td className="border p-2">
+        <form action={updateName} className="flex gap-2">
+          <input
+            name="name"
+            defaultValue={user.name ?? ""}
+            className="border px-2 py-1 rounded w-full"
+          />
+          <button
+            type="submit"
+            className="bg-blue-600 text-white px-3 py-1 rounded"
+          >
+            Save
+          </button>
+        </form>
+      </td>
+
+      <td className="border p-2 text-gray-600">{user.email}</td>
+      <td className="border p-2">{user.role}</td>
+
+      <td className="border p-2 text-center">
+        <form action={deleteUser}>
+          <button
+            type="submit"
+            className="bg-red-600 text-white px-3 py-1 rounded"
+          >
+            Delete
+          </button>
+        </form>
+      </td>
+    </tr>
   );
 }

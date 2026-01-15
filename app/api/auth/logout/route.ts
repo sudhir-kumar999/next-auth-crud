@@ -1,17 +1,13 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import { supabaseServer } from "@/lib/supabase-server";
 
 export async function POST() {
-  const res = NextResponse.json(
-    { message: "Logged out successfully" },
-    { status: 200 }
-  );
+  const cookieStore = cookies();
+  cookieStore.delete("sb-token");
 
-  // ✅ clear token cookie
-  res.cookies.set("token", "", {
-    httpOnly: true,
-    expires: new Date(0),
-    path: "/",
-  });
+  const supabase = supabaseServer();
+  await supabase.auth.signOut();
 
-  return res;
+  return NextResponse.json({ success: true });
 }
